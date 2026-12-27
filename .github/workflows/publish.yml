@@ -6,12 +6,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
-  group: pages
+  group: publish
   cancel-in-progress: true
 
 jobs:
@@ -39,17 +37,19 @@ jobs:
           mkdir -p "$STAGING/Payload"
           ditto "$APP" "$STAGING/Payload/WebShell.app"
           (cd "$STAGING" && /usr/bin/zip -0 -X -q -r "$GITHUB_WORKSPACE/site/template.ipa" Payload)
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish static page and template
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          DEPLOY_DIR="$(mktemp -d)"
+          trap 'rm -rf "$DEPLOY_DIR"' EXIT
+          cp -R site/. "$DEPLOY_DIR/"
+          git -C "$DEPLOY_DIR" init --initial-branch=gh-pages
+          git -C "$DEPLOY_DIR" config user.name "github-actions[bot]"
+          git -C "$DEPLOY_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$DEPLOY_DIR" add --all
+          git -C "$DEPLOY_DIR" commit -m "Publish builder and template"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -C "$DEPLOY_DIR" -c http.extraheader="AUTHORIZATION: basic $AUTH_HEADER" \
+            push --force "https://github.com/${GITHUB_REPOSITORY}.git" HEAD:gh-pages

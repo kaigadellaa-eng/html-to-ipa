@@ -13,10 +13,10 @@ The IPA is unsigned. TrollStore only works on compatible device/iOS combinations
 
 ## Hosting and costs
 
-GitHub Pages and standard GitHub-hosted runners for public repositories are used. The macOS build runs when this repository is updated; each generated IPA is packaged locally in the visitor's browser. No paid hosting or per-build cloud service is required.
+The generic app template is built on a standard GitHub-hosted macOS runner and published with the static page to a public `gh-pages` branch. The page and template are served by jsDelivr. Standard runners for public repositories and jsDelivr's public CDN are free for this use. The macOS build runs when this repository is updated; each visitor's IPA is packaged locally in their browser. No paid hosting or per-user cloud build is required.
 
-The public template IPA is a generic WebView shell. It contains no user website files. The browser replaces the template site's contents locally before producing the IPA.
+The public template IPA is a generic WebView shell. It contains no user website files. The browser replaces the template site's contents locally before producing the IPA; uploaded website files are never sent to GitHub or jsDelivr.
 
 ## Development
 
-The template app is in `ios/`. `.github/workflows/publish.yml` builds the unsigned app on macOS and publishes the page and template IPA to GitHub Pages.
+The template app is in `ios/`. `.github/workflows/publish.yml` builds the unsigned app on macOS and publishes the page and template IPA to the `gh-pages` branch.
