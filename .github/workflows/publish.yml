@@ -1,0 +1,55 @@
+name: Publish phone IPA builder
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned iOS WebView template
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/WebShell.xcodeproj \
+            -target WebShell \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+          APP="build/Build/Products/Release-iphoneos/WebShell.app"
+          plutil -convert xml1 "$APP/Info.plist"
+          mkdir -p site
+          STAGING="$(mktemp -d)"
+          trap 'rm -rf "$STAGING"' EXIT
+          mkdir -p "$STAGING/Payload"
+          ditto "$APP" "$STAGING/Payload/WebShell.app"
+          (cd "$STAGING" && /usr/bin/zip -0 -X -q -r "$GITHUB_WORKSPACE/site/template.ipa" Payload)
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

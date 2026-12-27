@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111721">
+  <title>HTML to IPA</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #111721;
+      color: #f0f3f8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: max(26px, env(safe-area-inset-top)) 18px max(26px, env(safe-area-inset-bottom));
+      background: radial-gradient(ellipse at 50% -20%, #26364b 0, transparent 56%), #111721;
+    }
+    main { width: min(100%, 560px); margin: 7vh auto 0; }
+    .eyebrow { color: #9ab5ff; font-size: 12px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 11px 0 9px; font-size: clamp(34px, 9vw, 48px); line-height: 1.06; letter-spacing: -.045em; }
+    .intro { margin: 0 0 24px; color: #aab5c4; line-height: 1.6; }
+    .card { padding: 21px; border: 1px solid #2e3a4b; border-radius: 17px; background: #171f2a; box-shadow: 0 18px 56px #0005; }
+    label { display: block; margin: 0 0 7px; font-size: 14px; font-weight: 650; }
+    input[type="text"] {
+      width: 100%; height: 45px; margin: 0 0 17px; padding: 0 12px;
+      border: 1px solid #354357; border-radius: 9px; outline: none;
+      background: #101720; color: #eef2f8; font: inherit;
+    }
+    input:focus { border-color: #86a7ff; box-shadow: 0 0 0 3px #769aff26; }
+    input[type="file"] { width: 100%; margin: 4px 0 12px; color: #b7c3d3; font: inherit; }
+    input[type="file"]::file-selector-button {
+      min-height: 43px; margin-right: 10px; padding: 0 13px;
+      border: 1px solid #536782; border-radius: 9px; background: #121a24;
+      color: #edf2fb; font: inherit; font-weight: 650;
+    }
+    .hint { margin: 0 0 16px; color: #8f9daf; font-size: 12px; line-height: 1.5; }
+    button, .download {
+      width: 100%; min-height: 48px; border: 0; border-radius: 10px;
+      background: #9ab5ff; color: #10151d; font: inherit; font-weight: 750;
+    }
+    button { cursor: pointer; }
+    button:active, .download:active { background: #b6c8ff; }
+    button:disabled { opacity: .46; }
+    .download { display: block; margin-top: 10px; padding: 14px; text-align: center; text-decoration: none; }
+    .download[hidden] { display: none; }
+    .status { min-height: 24px; margin: 11px 0 0; color: #b7c3d3; font-size: 13px; line-height: 1.5; }
+    .status.error { color: #ff9a9a; }
+    .steps { margin: 18px 0 0; padding: 16px 19px 16px 38px; border-radius: 12px; background: #141b24; color: #abb7c7; font-size: 13px; line-height: 1.75; }
+    .steps strong { color: #e8edf5; }
+    footer { margin: 19px 0 0; color: #7f8b9b; font-size: 12px; line-height: 1.55; text-align: center; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Free · runs in your browser</div>
+    <h1>HTML to IPA</h1>
+    <p class="intro">Wrap a web page as an iPhone app. Select one HTML file, or a ZIP of your whole site with <code>index.html</code> at its root.</p>
+    <section class="card">
+      <label for="appName">App name</label>
+      <input id="appName" type="text" value="My Web App" maxlength="40" autocomplete="off">
+      <label for="bundleId">Bundle ID</label>
+      <input id="bundleId" type="text" value="com.example.webapp" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <label for="website">HTML file or website ZIP</label>
+      <input id="website" type="file" accept=".html,.htm,.zip,text/html,application/zip">
+      <p class="hint">A ZIP preserves your site's folders and assets. Files are processed on this device; only the generic app template is downloaded.</p>
+      <button id="make" type="button" disabled>Choose an HTML file or ZIP</button>
+      <a id="download" class="download" hidden>Tap to download IPA</a>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+    <ol class="steps">
+      <li><strong>Choose</strong> your HTML file or website ZIP.</li>
+      <li><strong>Make IPA</strong> and save the unsigned file to Files.</li>
+      <li><strong>Install</strong> it using TrollStore or import it into your local signer.</li>
+    </ol>
+    <footer>No Mac, account, certificate upload, or payment is needed to generate the IPA. TrollStore itself only works on supported iOS versions; other signers may require a certificate.</footer>
+  </main>
+  <script>
+    "use strict";
+    const input = document.querySelector("#website");
+    const button = document.querySelector("#make");
+    const status = document.querySelector("#status");
+    let selectedFile = null;
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const MAX_INPUT = 64 * 1024 * 1024;
+    const MAX_SITE = 64 * 1024 * 1024;
+    const TEMPLATE_URL = new URL("template.ipa", location.href);
+    let downloadUrl = null;
+
+    input.addEventListener("change", () => {
+      selectedFile = input.files[0] || null;
+      button.disabled = !selectedFile;
+      button.textContent = selectedFile ? "Create unsigned IPA" : "Choose an HTML file or ZIP";
+      status.className = "status";
+      status.textContent = selectedFile ? `${selectedFile.name} selected` : "";
+    });
+
+    function safeAppName(value) {
+      return value.trim().replace(/[^a-zA-Z0-9 -]/g, "").replace(/\s+/g, " ").slice(0, 40) || "My Web App";
+    }
+
+    function safeBundleId(value) {
+      const component = "[A-Za-z0-9]+(?:[A-Za-z0-9-]*[A-Za-z0-9])?";
+      const cleaned = value.trim().replace(/[^a-zA-Z0-9.-]/g, "").replace(/\.{2,}/g, ".");
+      return new RegExp(`^${component}(?:\\.${component})+$`).test(cleaned) ? cleaned : "com.example.webapp";
+    }
+
+    function findEndRecord(view) {
+      const minimum = Math.max(0, view.byteLength - 65557);
+      for (let offset = view.byteLength - 22; offset >= minimum; offset--) {
+        if (view.getUint32(offset, true) === 0x06054b50) return offset;
+      }
+      throw new Error("This is not a supported ZIP file.");
+    }
+
+    async function readZip(buffer) {
+      const view = new DataView(buffer);
+      const end = findEndRecord(view);
+      const count = view.getUint16(end + 10, true);
+      let cursor = view.getUint32(end + 16, true);
+      const files = [];
+      let totalSize = 0;
+      for (let index = 0; index < count; index++) {
+        if (view.getUint32(cursor, true) !== 0x02014b50) throw new Error("The ZIP directory is damaged.");
+        const flags = view.getUint16(cursor + 8, true);
+        const method = view.getUint16(cursor + 10, true);
+        const compressedSize = view.getUint32(cursor + 20, true);
+        const uncompressedSize = view.getUint32(cursor + 24, true);
+        totalSize += uncompressedSize;
+        if (totalSize > MAX_SITE) throw new Error("The uncompressed website is over the 64 MB limit.");
+        const nameLength = view.getUint16(cursor + 28, true);
+        const extraLength = view.getUint16(cursor + 30, true);
+        const commentLength = view.getUint16(cursor + 32, true);
+        const attrs = view.getUint32(cursor + 38, true);
+        const localOffset = view.getUint32(cursor + 42, true);
+        const rawName = new Uint8Array(buffer, cursor + 46, nameLength);
+        const path = decoder.decode(rawName).replaceAll("\\", "/");
+        cursor += 46 + nameLength + extraLength + commentLength;
+        if (path.endsWith("/")) continue;
+        if (path.startsWith("/") || path.split("/").some(part => part === "..")) throw new Error("The ZIP contains an unsafe file path.");
+        if (flags & 1) throw new Error("Password-protected ZIP files are not supported.");
+        if (view.getUint32(localOffset, true) !== 0x04034b50) throw new Error("The ZIP contains an invalid file entry.");
+        const localNameLength = view.getUint16(localOffset + 26, true);
+        const localExtraLength = view.getUint16(localOffset + 28, true);
+        const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
+        const compressed = new Uint8Array(buffer, dataOffset, compressedSize);
+        let data;
+        if (method === 0) data = new Uint8Array(compressed);
+        else if (method === 8 && typeof DecompressionStream !== "undefined") {
+          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+          data = new Uint8Array(await new Response(stream).arrayBuffer());
+        } else {
+          throw new Error("This ZIP compression method is not supported by this browser. Try a newer iOS version or select the HTML file directly.");
+        }
+        if (data.length !== uncompressedSize) throw new Error("A ZIP entry did not decompress correctly.");
+        files.push({ path, data, attrs });
+      }
+      return files;
+    }
+
+    async function getWebsiteFiles(file) {
+      if (file.size > MAX_INPUT) throw new Error("The selected file is over the 64 MB limit.");
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".zip")) {
+        const archive = await readZip(await file.arrayBuffer());
+        const html = archive.filter(entry => entry.path.toLowerCase().endsWith("/index.html") || entry.path.toLowerCase() === "index.html");
+        if (!html.length) throw new Error("The ZIP needs an index.html file at its root (or inside one top-level folder).");
+        const firstPath = html[0].path;
+        const root = firstPath.toLowerCase().endsWith("/index.html") ? firstPath.slice(0, -10) : "";
+        const site = archive.filter(entry => entry.path.startsWith(root) && entry.path !== root);
+        if (site.some(entry => entry.data.length > MAX_INPUT)) throw new Error("A website file is too large.");
+        return site.map(entry => ({ path: entry.path.slice(root.length), data: entry.data }));
+      }
+      if (!lower.endsWith(".html") && !lower.endsWith(".htm")) throw new Error("Choose an .html, .htm, or .zip file.");
+      return [{ path: "index.html", data: new Uint8Array(await file.arrayBuffer()) }];
+    }
+
+    function readTemplate(buffer) {
+      const view = new DataView(buffer);
+      const end = findEndRecord(view);
+      const count = view.getUint16(end + 10, true);
+      let cursor = view.getUint32(end + 16, true);
+      const files = [];
+      for (let index = 0; index < count; index++) {
+        if (view.getUint32(cursor, true) !== 0x02014b50) throw new Error("The app template ZIP is damaged.");
+        const method = view.getUint16(cursor + 10, true);
+        const compressedSize = view.getUint32(cursor + 20, true);
+        const dataSize = view.getUint32(cursor + 24, true);
+        const nameLength = view.getUint16(cursor + 28, true);
+        const extraLength = view.getUint16(cursor + 30, true);
+        const commentLength = view.getUint16(cursor + 32, true);
+        const attrs = view.getUint32(cursor + 38, true);
+        const localOffset = view.getUint32(cursor + 42, true);
+        const path = decoder.decode(new Uint8Array(buffer, cursor + 46, nameLength));
+        cursor += 46 + nameLength + extraLength + commentLength;
+        if (method !== 0 || compressedSize !== dataSize) throw new Error("The hosted app template is not in the expected format.");
+        if (view.getUint32(localOffset, true) !== 0x04034b50) throw new Error("The hosted app template contains an invalid entry.");
+        const dataOffset = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+        const executable = path.endsWith(".app/WebShell");
+        const fileAttrs = executable ? (((attrs & 0xFFFF) | (0o100755 << 16)) >>> 0) : attrs;
+        files.push({ path, data: new Uint8Array(buffer.slice(dataOffset, dataOffset + dataSize)), attrs: fileAttrs });
+      }
+      return files;
+    }
+
+    function crc32(bytes) {
+      let crc = 0xFFFFFFFF;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function createIpa(files) {
+      const chunks = [];
+      const central = [];
+      const put16 = (view, offset, number) => view.setUint16(offset, number, true);
+      const put32 = (view, offset, number) => view.setUint32(offset, number >>> 0, true);
+      let offset = 0;
+      const now = new Date();
+      const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+      const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+      if (files.length > 65535) throw new Error("This website has too many files.");
+      for (const file of files) {
+        const name = encoder.encode(file.path);
+        const bytes = file.data;
+        const crc = crc32(bytes);
+        if (bytes.length > 0xFFFFFFFF || offset + bytes.length > 0xFFFFFFFF) throw new Error("The app package exceeds the ZIP size limit.");
+        const local = new Uint8Array(30 + name.length);
+        const localView = new DataView(local.buffer);
+        put32(localView, 0, 0x04034b50); put16(localView, 4, 20); put16(localView, 6, 0x0800);
+        put16(localView, 8, 0); put16(localView, 10, dosTime); put16(localView, 12, dosDate);
+        put32(localView, 14, crc); put32(localView, 18, bytes.length); put32(localView, 22, bytes.length);
+        put16(localView, 26, name.length); put16(localView, 28, 0); local.set(name, 30);
+        chunks.push(local, bytes);
+        const entry = new Uint8Array(46 + name.length);
+        const centralView = new DataView(entry.buffer);
+        put32(centralView, 0, 0x02014b50); put16(centralView, 4, 0x031E); put16(centralView, 6, 20);
+        put16(centralView, 8, 0x0800); put16(centralView, 10, 0);
+        put16(centralView, 12, dosTime); put16(centralView, 14, dosDate);
+        put32(centralView, 16, crc); put32(centralView, 20, bytes.length); put32(centralView, 24, bytes.length);
+        put16(centralView, 28, name.length); put16(centralView, 30, 0); put16(centralView, 32, 0);
+        put16(centralView, 34, 0); put16(centralView, 36, 0);
+        const attrs = file.attrs || ((0o100644 << 16) >>> 0);
+        put32(centralView, 38, attrs);
+        put32(centralView, 42, offset); entry.set(name, 46); central.push(entry);
+        offset += local.length + bytes.length;
+      }
+      const centralSize = central.reduce((sum, entry) => sum + entry.length, 0);
+      const end = new Uint8Array(22);
+      const endView = new DataView(end.buffer);
+      put32(endView, 0, 0x06054b50); put16(endView, 4, 0); put16(endView, 6, 0);
+      put16(endView, 8, files.length); put16(endView, 10, files.length);
+      put32(endView, 12, centralSize); put32(endView, 16, offset); put16(endView, 20, 0);
+      return new Blob([...chunks, ...central, end], { type: "application/octet-stream" });
+    }
+
+    function renamedInfoPlist(files, appName, bundleId) {
+      const item = files.find(entry => entry.path.endsWith(".app/Info.plist"));
+      if (!item) throw new Error("The app template is missing Info.plist.");
+      let plist = decoder.decode(item.data);
+      if (!plist.startsWith("<?xml")) throw new Error("The app template has an unsupported Info.plist format.");
+      plist = plist.replace(/(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*(<\/string>)/, `$1${appName.replace(/[&<>]/g, "")}$2`);
+      plist = plist.replace(/(<key>CFBundleIdentifier<\/key>\s*<string>)[^<]*(<\/string>)/, `$1${bundleId}$2`);
+      item.data = encoder.encode(plist);
+    }
+
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      status.className = "status";
+      status.textContent = "Reading your site…";
+      try {
+        const site = await getWebsiteFiles(selectedFile);
+        const templateResponse = await fetch(TEMPLATE_URL);
+        if (!templateResponse.ok) throw new Error("Could not download the app template. Try again in a minute.");
+        status.textContent = "Preparing the IPA on this device…";
+        const files = readTemplate(await templateResponse.arrayBuffer());
+        const siteRoot = files.find(entry => entry.path.includes(".app/site/"))?.path.split(".app/site/")[0] + ".app/site/";
+        if (!siteRoot || siteRoot === "undefined.app/site/") throw new Error("The app template is missing its website folder.");
+        const replaced = files.filter(entry => !entry.path.startsWith(siteRoot));
+        for (const entry of site) {
+          const path = entry.path.replace(/^\/+/, "");
+          if (!path || path.split("/").some(part => part === "..") || path.startsWith(".")) continue;
+          replaced.push({ path: siteRoot + path, data: entry.data });
+        }
+        if (!replaced.some(entry => entry.path === siteRoot + "index.html")) throw new Error("Your site needs an index.html at its root.");
+        renamedInfoPlist(replaced, safeAppName(document.querySelector("#appName").value), safeBundleId(document.querySelector("#bundleId").value));
+        status.textContent = "Creating downloadable IPA…";
+        const ipa = createIpa(replaced);
+        const url = URL.createObjectURL(ipa);
+        if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+        downloadUrl = url;
+        const link = document.querySelector("#download");
+        link.href = url;
+        link.download = `${safeAppName(document.querySelector("#appName").value).replace(/ /g, "-")}.ipa`;
+        link.hidden = false;
+        status.textContent = "IPA ready. Tap the download button, then open the file in TrollStore or your signer.";
+      } catch (error) {
+        status.className = "status error";
+        status.textContent = error.message || "Something went wrong while creating the IPA.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
