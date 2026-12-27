@@ -13,16 +13,16 @@ The IPA is unsigned. TrollStore only works on compatible device/iOS combinations
 
 ## Camera Lab
 
-Open [Prism Camera Lab](https://cdn.jsdelivr.net/gh/kaigadellaa-eng/html-to-ipa@main/camera-lab/index.html) in iPhone Safari, allow camera access, and try the live filters, eye-following effects, grid, horizon guide, timer, flash control, and photo/video capture. It is a standalone web camera page, not a native IPA.
+Open [Prism Camera Lab](https://kaigadellaa-eng.github.io/html-to-ipa/) in iPhone Safari, allow camera access, and try the live filters, eye-following effects, grid, horizon guide, timer, flash control, and photo/video capture. It is a standalone web camera page, not a native IPA.
 
-The camera stream and eye tracking are processed on the device. The page downloads MediaPipe's face-landmark model for eye effects, but does not upload camera frames or saved captures.
+The camera stream and eye tracking are processed on the device. The page downloads MediaPipe's face-landmark model for eye effects, but does not upload camera frames or saved captures. If Pages is not enabled yet, open the repository's Settings → Pages and choose **Deploy from a branch**, `main`, and `/(root)`. No Mac build is needed for Camera Lab.
 
 ## Hosting and costs
 
-The generic app template is configured to build on a standard GitHub-hosted macOS runner and publish to a public `gh-pages` branch. The page and template are served by jsDelivr. Standard runners for public repositories and jsDelivr's public CDN are free for this use. The IPA builder is not live until its macOS workflow completes successfully.
+Camera Lab is static and can be served by free GitHub Pages. The separate HTML-to-IPA builder needs a generic iOS app template built on a standard GitHub-hosted macOS runner; that builder is not live until its workflow completes successfully.
 
 The public template IPA is a generic WebView shell. It contains no user website files. The browser replaces the template site's contents locally before producing the IPA; uploaded website files are never sent to GitHub or jsDelivr.
 
 ## Development
 
-The template app is in `ios/`. `.github/workflows/publish.yml` builds the unsigned app on macOS and publishes the page and template IPA to the `gh-pages` branch.
+The camera page is in `camera-lab/`. The HTML-to-IPA template app is in `ios/`; `.github/workflows/publish.yml` builds that unsigned app on macOS.
